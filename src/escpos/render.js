@@ -19,7 +19,7 @@ function spanMetrics(span) {
 
 function drawSpan(ctx, span, x, y) {
   const { font, charWidth, charHeight } = spanMetrics(span);
-  const weight = span.style.bold ? 'bold' : '600';
+  const weight = span.style.bold ? '600' : 'normal';
 
   ctx.font = `${weight} ${font.height}px ${FONT_FAMILY}`;
   ctx.fillStyle = '#000000';
