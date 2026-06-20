@@ -1,0 +1,17 @@
+{
+  "name": "cloudpos",
+  "version": "0.1.0",
+  "description": "Development simulator for Epson TM-m30III receipt printers",
+  "type": "module",
+  "engines": {
+    "node": ">=18"
+  },
+  "scripts": {
+    "start": "node src/index.js",
+    "dev": "node --watch src/index.js",
+    "render": "node src/render.js"
+  },
+  "dependencies": {
+    "@napi-rs/canvas": "^1.0.0"
+  }
+}
