@@ -35,7 +35,7 @@ static enum qrcodegen_Ecc map_ecc(int ecc_param) {
 
 void escpos_parse_esc_z_params(const uint8_t params[5], int *module_size, int *ecc_param) {
     if (params[1] == 3) {
-        *module_size = (params[3] >= 1 && params[3] <= 16) ? (int)params[3] : 4;
+        *module_size = (params[2] >= 1 && params[2] <= 16) ? (int)params[2] : 4;
         *ecc_param = (int)params[4];
     } else {
         *module_size = (params[2] >= 1 && params[2] <= 16) ? (int)params[2] : 4;

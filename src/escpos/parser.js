@@ -246,18 +246,7 @@ export class EscPosParser {
   #addQrcode(params, text) {
     const { moduleSize, ecc } = parseEscZParams(params);
     const raster = qrcodeToRaster(text, moduleSize, ecc);
-    this.#flushSpan();
-    if (this.#currentLine) {
-      this.#endLine();
-    }
-    this.#lines.push({
-      align: this.#pendingAlign ?? this.#state.align,
-      spans: [],
-      blank: false,
-      raster,
-      lineSpacing: this.#state.lineSpacing,
-    });
-    this.#pendingAlign = null;
+    this.#addRaster(raster);
   }
 
   #handleGs(bytes, i) {

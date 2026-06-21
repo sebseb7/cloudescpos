@@ -311,6 +311,7 @@ static int handle_request(int fd, const char *raw) {
                             "HTTP/1.1 200 OK\r\n"
                             "Content-Type: text/event-stream\r\n"
                             "Cache-Control: no-cache\r\n"
+                            "X-Accel-Buffering: no\r\n"
                             "Connection: keep-alive\r\n"
                             "\r\n");
         if (write_all(fd, header, (size_t)hlen) != 0) {

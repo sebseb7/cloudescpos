@@ -31,7 +31,7 @@ export function mapEcc(eccParam) {
 export function parseEscZParams(params) {
   if (params[1] === 3) {
     return {
-      moduleSize: params[3] >= 1 && params[3] <= 16 ? params[3] : 4,
+      moduleSize: params[2] >= 1 && params[2] <= 16 ? params[2] : 4,
       ecc: params[4],
     };
   }
