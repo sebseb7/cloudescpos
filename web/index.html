@@ -1,0 +1,180 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>cloudpos receipts</title>
+  <style>
+    :root {
+      color-scheme: light dark;
+      --bg: #f4f4f5;
+      --card: #fff;
+      --text: #18181b;
+      --muted: #71717a;
+      --border: #e4e4e7;
+      --accent: #2563eb;
+    }
+    @media (prefers-color-scheme: dark) {
+      :root {
+        --bg: #09090b;
+        --card: #18181b;
+        --text: #fafafa;
+        --muted: #a1a1aa;
+        --border: #27272a;
+        --accent: #60a5fa;
+      }
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: system-ui, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+    }
+    header {
+      position: sticky;
+      top: 0;
+      z-index: 1;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 1rem;
+      padding: 1rem 1.25rem;
+      background: color-mix(in srgb, var(--card) 92%, transparent);
+      border-bottom: 1px solid var(--border);
+      backdrop-filter: blur(8px);
+    }
+    h1 {
+      margin: 0;
+      font-size: 1.1rem;
+      font-weight: 600;
+    }
+    #status {
+      font-size: 0.875rem;
+      color: var(--muted);
+    }
+    #status.live { color: #16a34a; }
+    #status.error { color: #dc2626; }
+    main {
+      max-width: 720px;
+      margin: 0 auto;
+      padding: 1rem 1.25rem 2rem;
+    }
+    #empty {
+      text-align: center;
+      color: var(--muted);
+      padding: 3rem 1rem;
+    }
+    .receipt {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      overflow: hidden;
+      margin-bottom: 1rem;
+      box-shadow: 0 1px 2px rgb(0 0 0 / 0.04);
+    }
+    .receipt-meta {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 0.5rem 1rem;
+      padding: 0.75rem 1rem;
+      font-size: 0.8rem;
+      color: var(--muted);
+      border-bottom: 1px solid var(--border);
+    }
+    .receipt img {
+      display: block;
+      width: 100%;
+      height: auto;
+      background: #fff;
+    }
+    .receipt a {
+      color: var(--accent);
+      text-decoration: none;
+    }
+  </style>
+</head>
+<body>
+  <header>
+    <h1>cloudpos receipts</h1>
+    <div id="status">connecting…</div>
+  </header>
+  <main>
+    <div id="empty">Waiting for prints…</div>
+    <div id="list"></div>
+  </main>
+  <script>
+    const list = document.getElementById('list');
+    const empty = document.getElementById('empty');
+    const status = document.getElementById('status');
+
+    function renderReceipt(receipt) {
+      if (!receipt?.id) return;
+      empty.style.display = 'none';
+      list.replaceChildren();
+
+      const card = document.createElement('article');
+      card.className = 'receipt';
+      card.dataset.id = receipt.id;
+
+      const meta = document.createElement('div');
+      meta.className = 'receipt-meta';
+      const when = receipt.closedAt || receipt.startedAt || '';
+      const bytes = receipt.totalBytes != null ? `${receipt.totalBytes} bytes` : '';
+      meta.innerHTML = `
+        <span>${when}</span>
+        <span>${bytes}</span>
+        <span>session ${receipt.sessionId || receipt.id}</span>
+        <a href="${receipt.pngUrl}" target="_blank" rel="noopener">open</a>
+      `;
+
+      const img = document.createElement('img');
+      img.src = `${receipt.pngUrl}?t=${Date.now()}`;
+      img.alt = `Receipt ${receipt.id}`;
+
+      card.append(meta, img);
+      list.append(card);
+    }
+
+    async function loadLatest() {
+      const res = await fetch('/api/receipts');
+      if (!res.ok) throw new Error('latest failed');
+      const receipts = await res.json();
+      if (receipts.length > 0) {
+        renderReceipt(receipts[0]);
+      }
+    }
+
+    function connect() {
+      const es = new EventSource('/events');
+      es.addEventListener('open', () => {
+        status.textContent = 'live';
+        status.className = 'live';
+      });
+      es.addEventListener('receipt', (ev) => {
+        try {
+          renderReceipt(JSON.parse(ev.data));
+        } catch (err) {
+          console.error(err);
+        }
+      });
+      es.onerror = () => {
+        if (es.readyState === EventSource.CONNECTING) {
+          status.textContent = 'reconnecting…';
+          status.className = 'error';
+        } else if (es.readyState === EventSource.CLOSED) {
+          status.textContent = 'offline';
+          status.className = 'error';
+        }
+      };
+    }
+
+    loadLatest().then(connect).catch((err) => {
+      console.error(err);
+      status.textContent = 'offline';
+      status.className = 'error';
+      connect();
+    });
+  </script>
+</body>
+</html>

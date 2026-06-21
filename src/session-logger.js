@@ -2,6 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { randomBytes } from 'node:crypto';
 import { renderSessionToPng } from './escpos/index.js';
+import { broadcastReceipt, createReceiptFromSession } from './http.js';
 
 function formatTimestamp(date = new Date()) {
   const pad = (n, len = 2) => String(n).padStart(len, '0');
@@ -139,6 +140,7 @@ export class SessionLogger {
     try {
       const pngPath = renderSessionToPng(this.#sessionDir);
       console.log(`[printer] rendered ${pngPath}`);
+      broadcastReceipt(createReceiptFromSession(this.#sessionDir, meta));
     } catch (err) {
       console.error(`[printer] render failed for ${this.#sessionDir}: ${err.message}`);
     }

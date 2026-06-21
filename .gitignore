@@ -1,2 +1,7 @@
 node_modules/
 data/
+
+# C build artifacts
+c/cloudpos
+c/cloudpos-render
+c/src/*.o

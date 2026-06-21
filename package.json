@@ -8,6 +8,7 @@
   },
   "scripts": {
     "start": "node src/index.js",
+    "start:c": "make -C c && ./c/cloudpos",
     "dev": "node --watch src/index.js",
     "render": "node src/render.js"
   },
