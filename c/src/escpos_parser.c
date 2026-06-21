@@ -1,5 +1,7 @@
 #include "escpos.h"
 
+#include "escpos_qrcode.h"
+
 #include <ctype.h>
 #include <stdlib.h>
 #include <string.h>
@@ -121,11 +123,86 @@ static void end_line(parser_t *p) {
         p->current_line->blank = true;
         p->has_pending_align = false;
     } else {
-        p->current_line->blank = p->current_line->span_count == 0;
+        p->current_line->blank = p->current_line->span_count == 0 && !p->current_line->raster;
     }
     p->line_count++;
     p->current_line = NULL;
     p->has_pending_align = false;
+}
+
+static void add_raster_line(parser_t *p, escpos_raster_t *raster) {
+    if (!raster) {
+        return;
+    }
+
+    flush_span(p);
+    if (p->current_line) {
+        end_line(p);
+    }
+    if (!ensure_line_cap(p, p->line_count + 1)) {
+        free(raster->data);
+        free(raster);
+        return;
+    }
+
+    p->current_line = &p->lines[p->line_count];
+    memset(p->current_line, 0, sizeof(*p->current_line));
+    p->current_line->align = p->has_pending_align ? p->pending_align : p->state.align;
+    p->current_line->line_spacing = p->state.line_spacing;
+    p->current_line->raster = raster;
+    p->current_line->blank = false;
+    p->line_count++;
+    p->current_line = NULL;
+    p->has_pending_align = false;
+}
+
+static void add_raster(parser_t *p, const uint8_t *bytes, size_t len, size_t i) {
+    if (i + 7 >= len) {
+        return;
+    }
+    uint8_t mode = bytes[i + 3];
+    int width_bytes = (int)bytes[i + 4] + ((int)bytes[i + 5] << 8);
+    int height = (int)bytes[i + 6] + ((int)bytes[i + 7] << 8);
+    if (width_bytes <= 0 || height <= 0) {
+        return;
+    }
+    size_t data_len = (size_t)width_bytes * (size_t)height;
+    if (i + 8 + data_len > len) {
+        return;
+    }
+
+    escpos_raster_t *raster = calloc(1, sizeof(escpos_raster_t));
+    if (!raster) {
+        return;
+    }
+    raster->data = malloc(data_len);
+    if (!raster->data) {
+        free(raster);
+        return;
+    }
+    memcpy(raster->data, bytes + i + 8, data_len);
+    raster->data_len = data_len;
+    raster->width_bytes = width_bytes;
+    raster->height = height;
+    raster->mode = mode;
+    add_raster_line(p, raster);
+}
+
+static void add_qrcode_esc_z(parser_t *p, const uint8_t *params, const uint8_t *text,
+                             size_t text_len) {
+    int module_size = 4;
+    int ecc_param = 2;
+    escpos_parse_esc_z_params(params, &module_size, &ecc_param);
+
+    escpos_raster_t *raster = calloc(1, sizeof(escpos_raster_t));
+    if (!raster) {
+        return;
+    }
+    if (escpos_qrcode_to_raster((const char *)text, text_len, module_size, ecc_param, raster) != 0) {
+        free(raster);
+        return;
+    }
+    add_raster_line(p, raster);
 }
 
 static bool style_equal(const escpos_style_t *a, const escpos_style_t *b) {
@@ -252,15 +329,41 @@ static int handle_esc(parser_t *p, const uint8_t *bytes, size_t len, size_t i) {
         end_line(p);
         return 3;
     }
+    if (cmd == 0x5a && i + 6 < len) {
+        const uint8_t *params = bytes + i + 2;
+        size_t j = i + 7;
+        while (j < len && bytes[j] != 0x1b) {
+            j++;
+        }
+        if (j > i + 7) {
+            add_qrcode_esc_z(p, params, bytes + i + 7, j - (i + 7));
+        }
+        return (int)(j - i);
+    }
     return 2;
 }
 
 static int handle_gs(parser_t *p, const uint8_t *bytes, size_t len, size_t i) {
-    (void)p;
     if (i + 1 >= len) {
         return 0;
     }
     uint8_t cmd = bytes[i + 1];
+    if (cmd == 0x76 && i + 2 < len && bytes[i + 2] == 0x30) {
+        if (i + 7 >= len) {
+            return 0;
+        }
+        int width_bytes = (int)bytes[i + 4] + ((int)bytes[i + 5] << 8);
+        int height = (int)bytes[i + 6] + ((int)bytes[i + 7] << 8);
+        if (width_bytes <= 0 || height <= 0) {
+            return 0;
+        }
+        size_t data_len = (size_t)width_bytes * (size_t)height;
+        if (i + 8 + data_len > len) {
+            return 0;
+        }
+        add_raster(p, bytes, len, i);
+        return (int)(8 + data_len);
+    }
     if (cmd == 0x56) {
         if (i + 2 < len && bytes[i + 2] <= 3 && i + 3 < len) {
             return 4;
@@ -283,6 +386,10 @@ void escpos_doc_free(escpos_doc_t *doc) {
             free(line->spans[j].text);
         }
         free(line->spans);
+        if (line->raster) {
+            free(line->raster->data);
+            free(line->raster);
+        }
     }
     free(doc->lines);
     memset(doc, 0, sizeof(*doc));
@@ -343,6 +450,28 @@ int escpos_parse(const uint8_t *data, size_t len, escpos_doc_t *out) {
     return 0;
 }
 
+int escpos_raster_width_dots(const escpos_raster_t *raster) {
+    if (!raster) {
+        return 0;
+    }
+    int w = raster->width_bytes * 8;
+    if (raster->mode == 1 || raster->mode == 3) {
+        w *= 2;
+    }
+    return w;
+}
+
+int escpos_raster_height_dots(const escpos_raster_t *raster) {
+    if (!raster) {
+        return 0;
+    }
+    int h = raster->height;
+    if (raster->mode == 2 || raster->mode == 3) {
+        h *= 2;
+    }
+    return h;
+}
+
 int escpos_measure_span_width(const escpos_span_t *span) {
     escpos_font_metrics_t font = escpos_font_metrics(span->style.font);
     int width = 0;
@@ -356,6 +485,9 @@ int escpos_measure_span_width(const escpos_span_t *span) {
 }
 
 int escpos_measure_line_height(const escpos_line_t *line) {
+    if (line->raster) {
+        return escpos_raster_height_dots(line->raster);
+    }
     int max_h = 0;
     for (size_t i = 0; i < line->span_count; i++) {
         escpos_font_metrics_t font = escpos_font_metrics(line->spans[i].style.font);
@@ -371,6 +503,9 @@ int escpos_measure_line_height(const escpos_line_t *line) {
 }
 
 int escpos_measure_line_width(const escpos_line_t *line) {
+    if (line->raster) {
+        return escpos_raster_width_dots(line->raster);
+    }
     int w = 0;
     for (size_t i = 0; i < line->span_count; i++) {
         w += escpos_measure_span_width(&line->spans[i]);

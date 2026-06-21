@@ -5,3 +5,4 @@ data/
 c/cloudpos
 c/cloudpos-render
 c/src/*.o
+c/vendor/*.o

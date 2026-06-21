@@ -1,4 +1,5 @@
 import { cloneStyle, decodeByte, defaultStyle, FONTS } from './model.js';
+import { qrcodeToRaster, parseEscZParams } from './qrcode.js';
 
 function styleKey(style) {
   return [
@@ -100,7 +101,7 @@ export class EscPosParser {
         lineSpacing: this.#state.lineSpacing,
       };
     } else {
-      this.#currentLine.blank = this.#currentLine.spans.length === 0;
+      this.#currentLine.blank = this.#currentLine.spans.length === 0 && !this.#currentLine.raster;
     }
     this.#lines.push(this.#currentLine);
     this.#currentLine = null;
@@ -226,7 +227,37 @@ export class EscPosParser {
       return 3;
     }
 
+    if (cmd === 0x5a && i + 6 < bytes.length) {
+      const params = bytes.slice(i + 2, i + 7);
+      let j = i + 7;
+      while (j < bytes.length && bytes[j] !== 0x1b) {
+        j += 1;
+      }
+      if (j > i + 7) {
+        const text = new TextDecoder().decode(bytes.slice(i + 7, j));
+        this.#addQrcode(params, text);
+      }
+      return j - i;
+    }
+
     return 2;
+  }
+
+  #addQrcode(params, text) {
+    const { moduleSize, ecc } = parseEscZParams(params);
+    const raster = qrcodeToRaster(text, moduleSize, ecc);
+    this.#flushSpan();
+    if (this.#currentLine) {
+      this.#endLine();
+    }
+    this.#lines.push({
+      align: this.#pendingAlign ?? this.#state.align,
+      spans: [],
+      blank: false,
+      raster,
+      lineSpacing: this.#state.lineSpacing,
+    });
+    this.#pendingAlign = null;
   }
 
   #handleGs(bytes, i) {
@@ -234,6 +265,29 @@ export class EscPosParser {
       return 0;
     }
     const cmd = bytes[i + 1];
+
+    if (cmd === 0x76 && i + 2 < bytes.length && bytes[i + 2] === 0x30) {
+      if (i + 7 >= bytes.length) {
+        return 0;
+      }
+      const mode = bytes[i + 3];
+      const widthBytes = bytes[i + 4] + bytes[i + 5] * 256;
+      const height = bytes[i + 6] + bytes[i + 7] * 256;
+      if (widthBytes <= 0 || height <= 0) {
+        return 0;
+      }
+      const dataLen = widthBytes * height;
+      if (i + 8 + dataLen > bytes.length) {
+        return 0;
+      }
+      this.#addRaster({
+        mode,
+        widthBytes,
+        height,
+        data: bytes.slice(i + 8, i + 8 + dataLen),
+      });
+      return 8 + dataLen;
+    }
 
     if (cmd === 0x56) {
       if (i + 2 < bytes.length && bytes[i + 2] <= 3 && i + 3 < bytes.length) {
@@ -249,9 +303,46 @@ export class EscPosParser {
     return 2;
   }
 
+  #addRaster(raster) {
+    this.#flushSpan();
+    if (this.#currentLine) {
+      this.#endLine();
+    }
+    this.#lines.push({
+      align: this.#pendingAlign ?? this.#state.align,
+      spans: [],
+      blank: false,
+      raster,
+      lineSpacing: this.#state.lineSpacing,
+    });
+    this.#pendingAlign = null;
+  }
+
   #handleTwoByteCommand(bytes, i) {
     return 2;
   }
+}
+
+export function rasterWidthDots(raster) {
+  if (!raster) {
+    return 0;
+  }
+  let w = raster.widthBytes * 8;
+  if (raster.mode === 1 || raster.mode === 3) {
+    w *= 2;
+  }
+  return w;
+}
+
+export function rasterHeightDots(raster) {
+  if (!raster) {
+    return 0;
+  }
+  let h = raster.height;
+  if (raster.mode === 2 || raster.mode === 3) {
+    h *= 2;
+  }
+  return h;
 }
 
 export function measureSpanWidth(span) {
@@ -267,6 +358,9 @@ export function measureSpanWidth(span) {
 }
 
 export function measureLineHeight(line) {
+  if (line.raster) {
+    return rasterHeightDots(line.raster);
+  }
   let maxHeight = 0;
   for (const span of line.spans) {
     const font = FONTS[span.style.font] ?? FONTS.A;
@@ -280,5 +374,8 @@ export function measureLineHeight(line) {
 }
 
 export function measureLineWidth(line) {
+  if (line.raster) {
+    return rasterWidthDots(line.raster);
+  }
   return line.spans.reduce((sum, span) => sum + measureSpanWidth(span), 0);
 }

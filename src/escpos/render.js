@@ -4,7 +4,7 @@ import { EscPosParser, measureLineHeight, measureLineWidth, measureSpanWidth } f
 import { FONTS, PAPER_WIDTH } from './model.js';
 
 const MARGIN = 0;
-const SCALE = 2;
+const SCALE = 1;
 
 const FONT_FAMILY = '"Courier New", "Liberation Mono", monospace';
 
@@ -79,11 +79,35 @@ function computeLayout(lines) {
   return { lines: laidOut, height: y + MARGIN };
 }
 
+function drawRaster(ctx, raster, x, y) {
+  const scaleX = raster.mode === 1 || raster.mode === 3 ? 2 : 1;
+  const scaleY = raster.mode === 2 || raster.mode === 3 ? 2 : 1;
+
+  ctx.fillStyle = '#000000';
+  for (let row = 0; row < raster.height; row++) {
+    const rowOffset = row * raster.widthBytes;
+    for (let bx = 0; bx < raster.widthBytes; bx++) {
+      const byte = raster.data[rowOffset + bx];
+      for (let bit = 0; bit < 8; bit++) {
+        if ((byte & (0x80 >> bit)) === 0) {
+          continue;
+        }
+        const dotX = bx * 8 + bit;
+        ctx.fillRect(x + dotX * scaleX, y + row * scaleY, scaleX, scaleY);
+      }
+    }
+  }
+}
+
 function drawReceipt(ctx, layout, width, height) {
   ctx.fillStyle = '#ffffff';
   ctx.fillRect(0, 0, width, height);
 
   for (const row of layout.lines) {
+    if (row.line.raster) {
+      drawRaster(ctx, row.line.raster, row.x, row.y);
+      continue;
+    }
     let x = row.x;
     for (const span of row.line.spans) {
       drawSpan(ctx, span, x, row.y);

@@ -57,8 +57,11 @@ static void client_close(int idx, const char *reason, const char *error_msg) {
     char remote[96];
     snprintf(remote, sizeof(remote), "%s:%d", s_clients[idx].remote_ip, s_clients[idx].remote_port);
 
+    size_t total_bytes = s_clients[idx].session.bytes_written;
+
     if (session_close(&s_clients[idx].session, reason, error_msg)) {
-        printf("[printer] disconnect %s (%s)\n", remote, reason ? reason : "close");
+        printf("[printer] disconnect %s (%s, %zu bytes)\n", remote, reason ? reason : "close",
+               total_bytes);
     }
     close(s_clients[idx].fd);
     client_reset(idx);
@@ -254,9 +257,6 @@ int printer_serve(const char *host, uint16_t port, volatile sig_atomic_t *runnin
                         printf("[printer] print %s -> %s\n", remote,
                                s_clients[i].session.session_dir);
                     }
-                    printf("[printer] %s +%zd bytes (session %s, total %zu)\n", remote, n,
-                           s_clients[i].session.session_id,
-                           s_clients[i].session.bytes_written);
                     if (n < (ssize_t)sizeof(buf)) {
                         break;
                     }

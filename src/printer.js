@@ -21,18 +21,15 @@ export function startPrinterServer({ host, port, logDir, printerModel, printerNa
 
     socket.on('data', (chunk) => {
       const wasEmpty = session.bytesWritten === 0;
-      const event = session.writeRaw(chunk);
+      session.writeRaw(chunk);
       if (wasEmpty) {
         console.log(`[printer] print ${remote} -> ${session.sessionDir}`);
       }
-      console.log(
-        `[printer] ${remote} +${chunk.length} bytes (session ${session.sessionId}, total ${event.bytesWritten})`,
-      );
     });
 
     socket.on('end', () => {
       if (session.close('end')) {
-        console.log(`[printer] disconnect ${remote} (end)`);
+        console.log(`[printer] disconnect ${remote} (end, ${session.bytesWritten} bytes)`);
       }
     });
 

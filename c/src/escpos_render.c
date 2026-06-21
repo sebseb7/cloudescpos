@@ -126,6 +126,44 @@ static void draw_hline(canvas_t *c, int x, int y, int w) {
     }
 }
 
+static void set_pixel(canvas_t *c, int px, int py) {
+    if (px < 0 || py < 0 || px >= c->width || py >= c->height) {
+        return;
+    }
+    int idx = (py * c->width + px) * 4;
+    c->pixels[idx + 0] = 0;
+    c->pixels[idx + 1] = 0;
+    c->pixels[idx + 2] = 0;
+    c->pixels[idx + 3] = 255;
+}
+
+static void draw_raster(canvas_t *c, const escpos_raster_t *raster, int x, int y) {
+    if (!raster || !raster->data) {
+        return;
+    }
+    int scale_x = (raster->mode == 1 || raster->mode == 3) ? 2 : 1;
+    int scale_y = (raster->mode == 2 || raster->mode == 3) ? 2 : 1;
+
+    for (int row = 0; row < raster->height; row++) {
+        const uint8_t *row_data = raster->data + (size_t)row * (size_t)raster->width_bytes;
+        for (int bx = 0; bx < raster->width_bytes; bx++) {
+            uint8_t byte = row_data[bx];
+            for (int bit = 0; bit < 8; bit++) {
+                if ((byte & (0x80 >> bit)) == 0) {
+                    continue;
+                }
+                int dot_x = bx * 8 + bit;
+                for (int sy = 0; sy < scale_y; sy++) {
+                    for (int sx = 0; sx < scale_x; sx++) {
+                        set_pixel(c, (x + dot_x * scale_x + sx) * ESCPOS_SCALE,
+                                  (y + row * scale_y + sy) * ESCPOS_SCALE);
+                    }
+                }
+            }
+        }
+    }
+}
+
 static int line_advance(const escpos_line_t *line) {
     int content = escpos_measure_line_height(line);
     if (content > 0) {
@@ -199,6 +237,11 @@ static int render_doc(const escpos_doc_t *doc, uint8_t **png_out, int *png_len) 
         }
 
         int cursor = x;
+        if (line->raster) {
+            draw_raster(&canvas, line->raster, x, y);
+            y += line_h;
+            continue;
+        }
         for (size_t si = 0; si < line->span_count; si++) {
             const escpos_span_t *span = &line->spans[si];
             escpos_font_metrics_t fm = escpos_font_metrics(span->style.font);
